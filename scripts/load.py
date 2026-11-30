@@ -11,7 +11,6 @@ TABLES = [
     "dim_tariffs",
     "dim_users",
     "fact_gauge_bindings",
-    "fact_meter_readings",
     "fact_invoice",
 ]
 
@@ -29,7 +28,7 @@ def load_table(ch, database: str, table: str) -> int:
             if not batch:
                 break
             ch.execute(
-                f"INSERT INTO {database}.{table} FORMAT CSV",
+                f"INSERT INTO {database}.{table}_dist FORMAT CSV",
                 data="".join(batch).encode("utf-8"),
             )
             total += len(batch)
