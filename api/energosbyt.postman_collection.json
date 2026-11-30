@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "Energosbyt",
-    "description": "Lab 1 API of the Energosbyt service. Set the `base_url` variable to the app host, default is http://localhost:8080.",
+    "description": "Lab 2 API of the Energosbyt service on the ClickHouse cluster. Set the `base_url` variable to the app host, default is http://localhost:8080.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -16,10 +16,6 @@
     {
       "key": "user_id",
       "value": "1"
-    },
-    {
-      "key": "gauge_id",
-      "value": "2"
     }
   ],
   "item": [
@@ -38,44 +34,10 @@
       }
     },
     {
-      "name": "Update owner",
-      "request": {
-        "method": "PATCH",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n    \"fio\": \"Петрова Анна Сергеевна\",\n    \"phone\": \"+79111111111\"\n}"
-        },
-        "url": "{{base_url}}/users/{{user_id}}"
-      }
-    },
-    {
       "name": "Get realty",
       "request": {
         "method": "GET",
         "url": "{{base_url}}/realty/{{realty_id}}"
-      }
-    },
-    {
-      "name": "Submit reading",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n    \"user_id\": 1,\n    \"gauge_id\": 1,\n    \"tariff_id\": 1,\n    \"reading_date\": \"2026-10-01\",\n    \"day_kw\": 1250,\n    \"night_kw\": 300\n}"
-        },
-        "url": "{{base_url}}/realty/{{realty_id}}/readings"
       }
     },
     {
@@ -93,27 +55,17 @@
       }
     },
     {
+      "name": "Realty payments",
+      "request": {
+        "method": "GET",
+        "url": "{{base_url}}/realty/{{realty_id}}/payments?limit=10&offset=0"
+      }
+    },
+    {
       "name": "Tariff on date",
       "request": {
         "method": "GET",
         "url": "{{base_url}}/tariffs?date=2026-10-27"
-      }
-    },
-    {
-      "name": "Install gauge",
-      "request": {
-        "method": "POST",
-        "header": [
-          {
-            "key": "Content-Type",
-            "value": "application/json"
-          }
-        ],
-        "body": {
-          "mode": "raw",
-          "raw": "{\n    \"gauge_id\": 2\n}"
-        },
-        "url": "{{base_url}}/realty/{{realty_id}}/gauges"
       }
     }
   ]
