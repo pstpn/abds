@@ -1,7 +1,8 @@
 import os
 import subprocess
+import time
 
-from envlocal import load_env
+from envlocal import clickhouse_from_env, load_env, wait_clickhouse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -53,21 +54,33 @@ def clickhouse_query(node: str, sql: str) -> None:
     compose_exec(node, "clickhouse-client", "--query", sql)
 
 
-def main() -> None:
-    env = load_env()
-    database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
-
-    for shard in (1, 2, 3):
-        for topic_prefix in ("gauges", "payments"):
+def create_topic(topic: str, timeout: int = 300) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
             compose_exec(
                 "energosbyt_kafka",
                 "kafka-topics",
                 "--bootstrap-server", "localhost:9092",
                 "--create", "--if-not-exists",
-                "--topic", f"{topic_prefix}_shard{shard}",
+                "--topic", topic,
                 "--partitions", "1",
                 "--replication-factor", "1",
             )
+            return
+        except subprocess.CalledProcessError:
+            time.sleep(3)
+    raise RuntimeError(f"Kafka did not accept the topic {topic}")
+
+
+def main() -> None:
+    env = load_env()
+    database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
+    wait_clickhouse(clickhouse_from_env(env))
+
+    for shard in (1, 2, 3):
+        for topic_prefix in ("gauges", "payments"):
+            create_topic(f"{topic_prefix}_shard{shard}")
 
     for shard, node in READERS.items():
         clickhouse_query(node, KAFKA_TABLE.format(

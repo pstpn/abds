@@ -1,6 +1,6 @@
 import os
 
-from envlocal import clickhouse_from_env, load_env
+from envlocal import clickhouse_from_env, load_env, wait_clickhouse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
@@ -39,6 +39,7 @@ def main() -> None:
     env = load_env()
     database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
     ch = clickhouse_from_env(env)
+    wait_clickhouse(ch)
     for table in TABLES:
         total = load_table(ch, database, table)
         print(f"{table}: {total} rows loaded")

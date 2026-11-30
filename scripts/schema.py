@@ -1,7 +1,7 @@
 import os
 import time
 
-from envlocal import clickhouse_from_env, load_env
+from envlocal import clickhouse_from_env, load_env, wait_clickhouse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SCHEMA_PATH = os.path.join(ROOT, "db", "schema.sql")
@@ -26,6 +26,7 @@ def main() -> None:
     env = load_env()
     database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
     ch = clickhouse_from_env(env)
+    wait_clickhouse(ch)
     with open(SCHEMA_PATH, encoding="utf-8") as fh:
         schema = fh.read()
     for statement in schema.split(";"):

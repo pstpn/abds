@@ -2,7 +2,7 @@ import os
 import subprocess
 import time
 
-from envlocal import clickhouse_from_env, load_env
+from envlocal import clickhouse_from_env, load_env, wait_clickhouse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -78,6 +78,7 @@ def main() -> None:
     env = load_env()
     database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
     ch = clickhouse_from_env(env)
+    wait_clickhouse(ch)
 
     for table in TABLES:
         ch.execute(f"DROP TABLE IF EXISTS {database}.{table} ON CLUSTER energosbyt SYNC")
