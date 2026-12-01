@@ -1,6 +1,6 @@
 import os
 
-from envlocal import clickhouse_from_env, load_env
+from envlocal import clickhouse_from_env, load_env, wait_clickhouse
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DATA_DIR = os.path.join(ROOT, "data")
@@ -11,7 +11,6 @@ TABLES = [
     "dim_tariffs",
     "dim_users",
     "fact_gauge_bindings",
-    "fact_meter_readings",
     "fact_invoice",
 ]
 
@@ -29,7 +28,7 @@ def load_table(ch, database: str, table: str) -> int:
             if not batch:
                 break
             ch.execute(
-                f"INSERT INTO {database}.{table} FORMAT CSV",
+                f"INSERT INTO {database}.{table}_dist FORMAT CSV",
                 data="".join(batch).encode("utf-8"),
             )
             total += len(batch)
@@ -40,6 +39,7 @@ def main() -> None:
     env = load_env()
     database = env.get("CLICKHOUSE_DATABASE", "energosbyt")
     ch = clickhouse_from_env(env)
+    wait_clickhouse(ch)
     for table in TABLES:
         total = load_table(ch, database, table)
         print(f"{table}: {total} rows loaded")

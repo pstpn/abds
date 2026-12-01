@@ -4,6 +4,8 @@ volume
 data
 api
 abds
+configs
+docs
 *.md
 Makefile
 docker-compose.yml

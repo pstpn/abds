@@ -1,14 +1,23 @@
-CREATE DATABASE IF NOT EXISTS {database};
+CREATE DATABASE IF NOT EXISTS __DATABASE__ ON CLUSTER energosbyt;
 
-DROP TABLE IF EXISTS {database}.dim_realty;
-DROP TABLE IF EXISTS {database}.dim_gauges;
-DROP TABLE IF EXISTS {database}.dim_tariffs;
-DROP TABLE IF EXISTS {database}.dim_users;
-DROP TABLE IF EXISTS {database}.fact_gauge_bindings;
-DROP TABLE IF EXISTS {database}.fact_meter_readings;
-DROP TABLE IF EXISTS {database}.fact_invoice;
+DROP TABLE IF EXISTS __DATABASE__.fact_payments_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_invoice_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_meter_readings_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_gauge_bindings_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_users_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_tariffs_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_gauges_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_realty_dist ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_payments ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_invoice ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_meter_readings ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.fact_gauge_bindings ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_users ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_tariffs ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_gauges ON CLUSTER energosbyt SYNC;
+DROP TABLE IF EXISTS __DATABASE__.dim_realty ON CLUSTER energosbyt SYNC;
 
-CREATE TABLE {database}.dim_realty
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_realty ON CLUSTER energosbyt
 (
     id         UInt64,
     address    String,
@@ -20,20 +29,20 @@ CREATE TABLE {database}.dim_realty
     porch      UInt8,
     created_at DateTime
 )
-ENGINE = MergeTree
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/dim_realty', '{replica}')
 ORDER BY id;
 
-CREATE TABLE {database}.dim_gauges
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_gauges ON CLUSTER energosbyt
 (
     id         UInt64,
     name       String,
     country    String,
     created_at DateTime
 )
-ENGINE = MergeTree
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/dim_gauges', '{replica}')
 ORDER BY id;
 
-CREATE TABLE {database}.dim_tariffs
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_tariffs ON CLUSTER energosbyt
 (
     id               UInt64,
     name             String,
@@ -44,10 +53,10 @@ CREATE TABLE {database}.dim_tariffs
     created_at       DateTime,
     updated_at       DateTime
 )
-ENGINE = ReplacingMergeTree(updated_at)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/dim_tariffs', '{replica}', updated_at)
 ORDER BY (id, valid_from);
 
-CREATE TABLE {database}.dim_users
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_users ON CLUSTER energosbyt
 (
     id          UInt64,
     fio         String,
@@ -56,10 +65,10 @@ CREATE TABLE {database}.dim_users
     created_at  DateTime,
     updated_at  DateTime
 )
-ENGINE = ReplacingMergeTree(updated_at)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/dim_users', '{replica}', updated_at)
 ORDER BY id;
 
-CREATE TABLE {database}.fact_gauge_bindings
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_gauge_bindings ON CLUSTER energosbyt
 (
     gauge_id   UInt64,
     realty_id  UInt64,
@@ -67,10 +76,10 @@ CREATE TABLE {database}.fact_gauge_bindings
     sign       Int8,
     version    UInt64
 )
-ENGINE = VersionedCollapsingMergeTree(sign, version)
+ENGINE = ReplicatedVersionedCollapsingMergeTree('/clickhouse/tables/{shard}/fact_gauge_bindings', '{replica}', sign, version)
 ORDER BY (realty_id, gauge_id);
 
-CREATE TABLE {database}.fact_meter_readings
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_meter_readings ON CLUSTER energosbyt
 (
     realty_id    UInt64,
     user_id      UInt64,
@@ -81,11 +90,11 @@ CREATE TABLE {database}.fact_meter_readings
     night_kw     UInt32,
     created_at   DateTime
 )
-ENGINE = ReplacingMergeTree(created_at)
+ENGINE = ReplicatedReplacingMergeTree('/clickhouse/tables/{shard}/fact_meter_readings', '{replica}', created_at)
 ORDER BY (realty_id, reading_date)
 PARTITION BY toYYYYMM(reading_date);
 
-CREATE TABLE {database}.fact_invoice
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_invoice ON CLUSTER energosbyt
 (
     realty_id  UInt64,
     user_id    UInt64,
@@ -97,6 +106,50 @@ CREATE TABLE {database}.fact_invoice
     deadline   Date,
     created_at DateTime
 )
-ENGINE = MergeTree
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/fact_invoice', '{replica}')
 ORDER BY (realty_id, created_at)
 PARTITION BY toYYYYMM(created_at);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_payments ON CLUSTER energosbyt
+(
+    realty_id        UInt64,
+    user_id          UInt64,
+    price            UInt64,
+    invoice_deadline Date,
+    created_at       DateTime
+)
+ENGINE = ReplicatedMergeTree('/clickhouse/tables/{shard}/fact_payments', '{replica}')
+ORDER BY (realty_id, created_at)
+PARTITION BY toYYYYMM(created_at);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_realty_dist ON CLUSTER energosbyt
+AS __DATABASE__.dim_realty
+ENGINE = Distributed(energosbyt, __DATABASE__, dim_realty, (id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_gauges_dist ON CLUSTER energosbyt
+AS __DATABASE__.dim_gauges
+ENGINE = Distributed(energosbyt, __DATABASE__, dim_gauges, (id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_tariffs_dist ON CLUSTER energosbyt
+AS __DATABASE__.dim_tariffs
+ENGINE = Distributed(energosbyt, __DATABASE__, dim_tariffs, (id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.dim_users_dist ON CLUSTER energosbyt
+AS __DATABASE__.dim_users
+ENGINE = Distributed(energosbyt, __DATABASE__, dim_users, (id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_gauge_bindings_dist ON CLUSTER energosbyt
+AS __DATABASE__.fact_gauge_bindings
+ENGINE = Distributed(energosbyt, __DATABASE__, fact_gauge_bindings, (realty_id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_meter_readings_dist ON CLUSTER energosbyt
+AS __DATABASE__.fact_meter_readings
+ENGINE = Distributed(energosbyt, __DATABASE__, fact_meter_readings, (realty_id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_invoice_dist ON CLUSTER energosbyt
+AS __DATABASE__.fact_invoice
+ENGINE = Distributed(energosbyt, __DATABASE__, fact_invoice, (realty_id - 1) % 3);
+
+CREATE TABLE IF NOT EXISTS __DATABASE__.fact_payments_dist ON CLUSTER energosbyt
+AS __DATABASE__.fact_payments
+ENGINE = Distributed(energosbyt, __DATABASE__, fact_payments, (realty_id - 1) % 3);
