@@ -176,6 +176,7 @@ services:
   prometheus:
     image: prom/prometheus:latest
     container_name: prometheus
+    user: "0"
     volumes:
       - ./configs/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./volume/prometheus:/prometheus
@@ -186,6 +187,7 @@ services:
   grafana:
     image: grafana/grafana:latest
     container_name: grafana
+    user: "0"
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_USER:-admin}
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
