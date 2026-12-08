@@ -1,13 +1,13 @@
 {
   "info": {
     "name": "Energosbyt",
-    "description": "Lab 2 API of the Energosbyt service on the ClickHouse cluster. Set the `base_url` variable to the app host, default is http://localhost:8080.",
+    "description": "Lab 2 API of the Energosbyt service on the ClickHouse cluster. Set the `base_url` variable to the app host, default is http://localhost:8090.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
     {
       "key": "base_url",
-      "value": "http://localhost:8080"
+      "value": "http://localhost:8090"
     },
     {
       "key": "realty_id",

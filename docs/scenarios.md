@@ -66,7 +66,7 @@ docker compose exec energosbyt_ch1 clickhouse-client --query "
 ## Lab 1 service works on the cluster
 
 ```bash
-curl "localhost:8080/realty/1/readings?date_from=2023-11-01&date_to=2026-10-31"
+curl "localhost:8090/realty/1/readings?date_from=2023-11-01&date_to=2026-10-31"
 # one actual reading per date, corrections from the stream applied
 ```
 

@@ -1,6 +1,6 @@
 # Energosbyt
 
-[![labs](https://github.com/pstpn/abds/actions/workflows/energosbyt.energosbyt.lab.yml/badge.svg)](https://github.com/pstpn/abds/actions/workflows/energosbyt.energosbyt.lab.yml)
+[![labs](https://github.com/pstpn/abds/actions/workflows/energosbyt.lab.yml/badge.svg)](https://github.com/pstpn/abds/actions/workflows/energosbyt.lab.yml)
 
 Backend service of a fictional utility company, Lab 2 of the
 [Architecture of Big Data Systems](https://github.com/sitnikovik/abds) course.
