@@ -30,6 +30,7 @@ def load_table(ch, database: str, table: str) -> int:
             ch.execute(
                 f"INSERT INTO {database}.{table}_dist FORMAT CSV",
                 data="".join(batch).encode("utf-8"),
+                settings={"insert_distributed_sync": 1},
             )
             total += len(batch)
     return total

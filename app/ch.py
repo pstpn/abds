@@ -22,8 +22,11 @@ class ClickHouse:
         body = self._request(url, b"")
         return [json.loads(line) for line in body.splitlines() if line.strip()]
 
-    def execute(self, sql: str, data: bytes = b"") -> str:
-        url = self.base + "?" + urllib.parse.urlencode({"query": sql})
+    def execute(self, sql: str, data: bytes = b"", settings: dict | None = None) -> str:
+        params = {"query": sql}
+        if settings:
+            params.update({key: str(value) for key, value in settings.items()})
+        url = self.base + "?" + urllib.parse.urlencode(params)
         return self._request(url, data)
 
     def _url(self, sql: str, params: dict[str, str]) -> str:
