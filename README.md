@@ -1,134 +1,189 @@
 # Energosbyt
 
-[![labs](https://github.com/pstpn/abds/actions/workflows/energosbyt.energosbyt.lab.yml/badge.svg)](https://github.com/pstpn/abds/actions/workflows/energosbyt.energosbyt.lab.yml)
+[![labs](https://github.com/pstpn/abds/actions/workflows/energosbyt.lab.yml/badge.svg)](https://github.com/pstpn/abds/actions/workflows/energosbyt.lab.yml)
 
-Backend service of a fictional utility company, Lab 1 of the
+Backend service of a fictional utility company, Lab 2 of the
 [Architecture of Big Data Systems](https://github.com/sitnikovik/abds) course.
-A single ClickHouse instance holds a star schema of meters, owners, tariffs and
-readings; a Python HTTP service exposes the data and applies SCD 1, SCD 2 and
-SCD 3 on top of `MergeTree`, `ReplacingMergeTree` and
-`VersionedCollapsingMergeTree`.
+The single ClickHouse instance of lab 1 grew into a cluster of three shards with
+two replicas each, backed by a three-node ClickHouse Keeper. Meter readings and
+payments arrive as a stream through Kafka, one topic per shard, and the whole
+picture — replica health, consumer lag, consumption and collectability — is
+visible on a provisioned Grafana dashboard.
 
 ## Stack
 
-- ClickHouse `26.7` in Docker, one instance
-- HTTP service in Python 3 standard library only, talks to ClickHouse
-  over the HTTP interface
-- Dataset generator in Python, writes CSV files
+- ClickHouse `26.7`: six nodes, three shards of two replicas, replicated tables
+  with Distributed wrappers on top
+- ClickHouse Keeper `26.7`: three nodes, Raft quorum
+- Kafka `7.6.1` in KRaft mode, one topic per shard per stream
+- Prometheus and Grafana, provisioned from the repository
+- HTTP service in Python 3 standard library only
+- Streamer in Python, publishes readings and payments to Kafka
 
 ## Run
 
 ```bash
-make run       # starts ClickHouse and the app
-make setup     # creates the schema, generates and loads the data
-make teardown  # drops the tables and the data
-make stop      # stops the containers
-```
-
-Typical flow:
-
-```bash
-make run
-make setup
-curl http://localhost:8123/ping   # Ok.
-curl http://localhost:8080/ping   # 200 OK
+make run              # starts the cluster, the app, Kafka, Prometheus and Grafana
+make setup            # creates the schema, the Kafka integration and loads the datasets
+make streamer-start   # starts the streamer in the background
+# the dashboard is at http://localhost:3000, admin/admin
+make streamer-stop
 make teardown
 make stop
 ```
 
-All configuration lives in `.env.local`: the app port and the ClickHouse
-connection settings. The app container reaches ClickHouse by the service name,
-everything else uses the published ports.
+After `make run` the cluster is reachable from the host:
+
+```bash
+curl http://localhost:8123/ping
+# Ok.
+
+docker compose exec energosbyt_ch1 clickhouse-client \
+  --query "SELECT shard_num, hostName() FROM system.clusters WHERE cluster = 'energosbyt' ORDER BY shard_num, hostName()"
+# three shards, two replicas each
+```
+
+All configuration lives in `.env.local`: the app port, the ClickHouse, Kafka and
+Grafana connection settings. Containers reach each other by service names.
 
 ## Make targets
 
 | Target | Description |
 | --- | --- |
-| `make run` | Starts ClickHouse and the app via docker compose |
+| `make run` | Starts the cluster, the app, Kafka, Prometheus and Grafana |
 | `make stop` | Stops the containers |
 | `make clean` | Stops the containers and removes volumes |
-| `make gen` | Generates CSV datasets into `data/` |
-| `make load` | Loads `data/` into ClickHouse |
-| `make setup` | Creates the schema, then runs `gen` and `load` |
-| `make teardown` | Drops the tables and the data |
+| `make gen` | Generates CSV datasets of the dimensions and invoices into `data/` |
+| `make load` | Loads `data/` into ClickHouse through the `*_dist` wrappers |
+| `make schema` | Creates the local and Distributed tables on the cluster |
+| `make kafka-schema` | Creates the Kafka tables and materialized views on the first replicas |
+| `make setup` | `schema` + `kafka-schema` + `gen` + `load` |
+| `make teardown` | Drops the tables, the Keeper paths, the topics and the consumer groups |
+| `make streamer-start` | Starts the streamer in the background |
+| `make streamer-stop` | Stops the streamer |
 
-`make setup` recreates the tables from scratch, so a repeated run never
-produces duplicates. The whole setup takes about 1.5 minutes on a stock runner.
+`make setup` recreates the tables from scratch, so a repeated run never produces
+duplicates. `make teardown` drops the tables first, waits for the DDL queue and
+the replicas to release their Keeper paths, and only then removes the topics and
+the consumer groups, so a repeated `make schema` never hits
+`REPLICA_ALREADY_EXISTS`.
+
+## Cluster
+
+| Service | Role |
+| --- | --- |
+| `energosbyt_ch1`, `energosbyt_ch2` | shard 1, replicas 1 and 2 |
+| `energosbyt_ch3`, `energosbyt_ch4` | shard 2, replicas 1 and 2 |
+| `energosbyt_ch5`, `energosbyt_ch6` | shard 3, replicas 1 and 2 |
+| `energosbyt_keeper1` … `3` | Keeper quorum |
+| `energosbyt_kafka` | Kafka broker, KRaft |
+| `energosbyt_kafka_ui` | Kafka UI on `:8080` |
+| `energosbyt_kafka_exporter` | Kafka metrics for Prometheus |
+| `prometheus` | Metrics on `:9090` |
+| `grafana` | Dashboards on `:3000` |
+| `app` | HTTP service on `APP_PORT` |
+| `streamer` | Producer, started only by `make streamer-start` |
+
+Every ClickHouse node gets its own macros `{shard}` and `{replica}` and the
+shared topology in `configs/clickhouse/remote-servers.xml`. Kafka listens on
+`29092` inside the docker network and on `9092` for the host.
 
 ## Data volumes
 
-| Table | Rows | Content |
+| Table | Rows | Source |
 | --- | --- | --- |
-| `dim_realty` | 1 000 | Flats and non-residential units across several houses |
-| `dim_gauges` | 1 100 | One gauge per unit plus 100 replacements |
-| `dim_tariffs` | 2 | Two versions of one tariff |
-| `dim_users` | 1 000 | One owner per unit |
-| `fact_gauge_bindings` | 1 200 | Installation per unit, 100 units with an annulled and a new binding |
-| `fact_meter_readings` | 1 128 885 | A reading per unit per day from 2023-11-01 to 2026-10-31, ~3% with a correction |
-| `fact_invoice` | 36 000 | An invoice per unit per month, 36 months |
+| `dim_realty` | 1 000 | `make load` |
+| `dim_gauges` | 1 100 | `make load` |
+| `dim_tariffs` | 2 | `make load` |
+| `dim_users` | 1 000 | `make load` |
+| `fact_gauge_bindings` | 1 200 | `make load` |
+| `fact_invoice` | 36 000 | `make load` |
+| `fact_meter_readings` | ~1 096 000 | streamer |
+| `fact_payments` | ~40 000 | streamer |
 
 ## Schema
 
+Every local table is created with `ON CLUSTER energosbyt` on a `Replicated*`
+engine and has a `*_dist` wrapper on top.
+
 | Table | Engine | Sort key | Partitioning |
 | --- | --- | --- | --- |
-| `dim_realty` | `MergeTree` | `id` | — |
-| `dim_gauges` | `MergeTree` | `id` | — |
-| `dim_tariffs` | `ReplacingMergeTree(updated_at)` | `(id, valid_from)` | — |
-| `dim_users` | `ReplacingMergeTree(updated_at)` | `id` | — |
-| `fact_gauge_bindings` | `VersionedCollapsingMergeTree(sign, version)` | `(realty_id, gauge_id)` | — |
-| `fact_meter_readings` | `ReplacingMergeTree(created_at)` | `(realty_id, reading_date)` | `toYYYYMM(reading_date)` |
-| `fact_invoice` | `MergeTree` | `(realty_id, created_at)` | `toYYYYMM(created_at)` |
+| `dim_realty` | `ReplicatedMergeTree` | `id` | — |
+| `dim_gauges` | `ReplicatedMergeTree` | `id` | — |
+| `dim_tariffs` | `ReplicatedReplacingMergeTree(updated_at)` | `(id, valid_from)` | — |
+| `dim_users` | `ReplicatedReplacingMergeTree(updated_at)` | `id` | — |
+| `fact_gauge_bindings` | `ReplicatedVersionedCollapsingMergeTree(sign, version)` | `(realty_id, gauge_id)` | — |
+| `fact_meter_readings` | `ReplicatedReplacingMergeTree(created_at)` | `(realty_id, reading_date)` | `toYYYYMM(reading_date)` |
+| `fact_invoice` | `ReplicatedMergeTree` | `(realty_id, created_at)` | `toYYYYMM(created_at)` |
+| `fact_payments` | `ReplicatedMergeTree` | `(realty_id, created_at)` | `toYYYYMM(created_at)` |
 
-Why these keys:
+The sort keys and the partitioning repeat the reasoning of lab 1: the versions
+of a row share the key so the replacing engines collapse them, and the monthly
+partitions let range queries read only the months they need.
 
-- `dim_realty`, `dim_gauges` — point lookups by `id`, no updates, a plain
-  `MergeTree` with the `id` sort key is enough.
-- `dim_tariffs` — a version is identified by `(id, valid_from)`; the sorting
-  key keeps every version its own row, and `ReplacingMergeTree(updated_at)`
-  collapses rewrites of the same version.
-- `dim_users` — all versions of an owner share one `id`, the newest version
-  wins on `FINAL` by `updated_at`.
-- `fact_gauge_bindings` — the sort key holds the key fields of a binding; an
-  annul row repeats the key fields and the version of the row it cancels, so
-  `VersionedCollapsingMergeTree` collapses the pair.
-- `fact_meter_readings` — a correction repeats the key `(realty_id,
-  reading_date)` with a later `created_at`, monthly partitions let a range
-  query read only the months it needs.
-- `fact_invoice` — invoices are read per unit sorted by issue date; monthly
-  partitions keep future labs cheap when data grows.
+Sharding keys:
+
+- every fact table — `(realty_id - 1) % 3`: an object and all its versions and
+  corrections live on one shard, so `ReplacingMergeTree` and
+  `VersionedCollapsingMergeTree` collapse them, and the producer routes the
+  object to the same shard through the topic number
+- every dimension — `(id - 1) % 3`: the dimensions are small, and the uniform
+  rule keeps an owner and its realty (`dim_users.id == dim_realty.id`) on the
+  same shard
 
 ## API
 
 All bodies are JSON, fields are `snake_case`, dates are `YYYY-MM-DD`,
 timestamps are `YYYY-MM-DD HH:MM:SS`, errors are `{"message": "..."}`.
+Reads go through the `*_dist` wrappers with `FINAL` where the replacing engines
+need it. The service is read-only: readings and payments arrive from Kafka.
 A Postman collection lives in `api/`.
 
 | Method | Path | Description |
 | --- | --- | --- |
 | `GET` | `/ping` | Liveness probe, `200` with an empty body |
 | `GET` | `/users/{id}` | Owner: `id`, `fio`, `phone`, `phone_prev` |
-| `PATCH` | `/users/{id}` | Updates `fio` (SCD 1) and `phone` (SCD 3), `204` |
 | `GET` | `/realty/{id}` | Realty object |
-| `POST` | `/realty/{id}/readings` | Submits a reading, repeated calls correct it, `201` |
 | `GET` | `/realty/{id}/readings?date_from&date_to` | Actual readings per date, inclusive range |
 | `GET` | `/realty/{id}/invoices?limit&offset` | Invoices sorted by `created_at` descending, defaults `limit=10`, `offset=0` |
+| `GET` | `/realty/{id}/payments?limit&offset` | Payments sorted by `created_at` descending, defaults `limit=10`, `offset=0` |
 | `GET` | `/tariffs?date=` | Tariff version valid on the date |
-| `POST` | `/realty/{id}/gauges` | Installs a gauge, annuls the active binding first, `201` |
 
-## SCD scenarios
+## Kafka
 
-Worked examples of SCD 1, SCD 2 and SCD 3, reading corrections, gauge
-replacement and row deletion, with the SQL behind each response, live in
-[docs/scd.md](docs/scd.md).
+| Stream | Topics | Readers |
+| --- | --- | --- |
+| Readings | `gauges_shard1` … `gauges_shard3` | `ch1`, `ch3`, `ch5` |
+| Payments | `payments_shard1` … `payments_shard3` | `ch1`, `ch3`, `ch5` |
+
+The producer picks the topic by `(realty_id - 1) % 3 + 1`. Each reader node
+owns one Kafka table and one materialized view per stream; the second replica
+of a shard receives the rows by replication. Consumer groups are unique per
+table: `clickhouse_gauges_shardN` and `clickhouse_payments_shardN`.
+
+## Grafana
+
+The datasources and the dashboard are provisioned from `configs/grafana/`.
+The dashboard has the cluster health and consumer lag panels from Prometheus
+and the consumption, shard distribution, collectability and top realties
+panels from ClickHouse.
 
 ## Repository layout
 
 ```text
 api/                    Postman collection
 app/                    HTTP service
-db/schema.sql           ClickHouse DDL
-docs/                   SCD scenario walkthroughs
-scripts/                generator, loader, schema and teardown scripts
+configs/                ClickHouse, Keeper, Prometheus and Grafana configuration
+db/schema.sql           ClickHouse DDL of the cluster
+docs/                   scenario walkthroughs
+scripts/                generator, loader, schema, Kafka and teardown scripts
+streamer/               Kafka producer
 data/                   generated CSV files, not committed
-volume/                 ClickHouse data, not committed
+volume/                 ClickHouse, Kafka and Grafana data, not committed
 ```
+
+## Scenarios
+
+Worked examples of the shard placement, replication, stream correction,
+replica failure, collectability and the SCD patterns live in
+[docs/scenarios.md](docs/scenarios.md) and [docs/scd.md](docs/scd.md).

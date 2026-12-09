@@ -11,7 +11,6 @@ PERIOD_END = date(2026, 10, 31)
 REALTIES = 1000
 REPLACEMENTS = 100
 REPLACED_FROM = 51
-CORRECTION_RATE = 0.03
 
 TARIFF_V1_FROM = date(2023, 11, 1)
 TARIFF_V2_FROM = date(2026, 11, 1)
@@ -133,33 +132,6 @@ def generate_bindings() -> None:
             writer.writerow([realty_id, REALTIES + i, f"{when} 10:05:00", 1, 2])
 
 
-def generate_readings(days: list) -> None:
-    with open(os.path.join(DATA_DIR, "fact_meter_readings.csv"), "w", encoding="utf-8") as fh:
-        buf = []
-        for realty_id in range(1, REALTIES + 1):
-            day_kw = random.randint(5000, 50000)
-            night_kw = random.randint(2000, 20000)
-            for day in days:
-                day_kw += random.randint(2, 18)
-                night_kw += random.randint(1, 12)
-                reading_date = day.isoformat()
-                gauge_id = active_gauge(realty_id, day)
-                buf.append(
-                    f"{realty_id},{realty_id},1,{gauge_id},{reading_date},"
-                    f"{day_kw},{night_kw},{reading_date} 12:00:00\n"
-                )
-                if random.random() < CORRECTION_RATE:
-                    buf.append(
-                        f"{realty_id},{realty_id},1,{gauge_id},{reading_date},"
-                        f"{day_kw + random.randint(1, 5)},{night_kw + random.randint(1, 5)},"
-                        f"{reading_date} 23:30:00\n"
-                    )
-                if len(buf) >= 200000:
-                    fh.writelines(buf)
-                    buf = []
-        fh.writelines(buf)
-
-
 def generate_invoices(months: list, days: list) -> None:
     random.seed(4242)
     daily = {
@@ -202,7 +174,6 @@ def main() -> None:
     generate_gauges()
     generate_tariffs()
     generate_bindings()
-    generate_readings(days)
     generate_invoices(months, days)
     print("Datasets generated in", DATA_DIR)
 

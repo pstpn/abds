@@ -1,49 +1,48 @@
-# SCD scenarios
+# SCD patterns
 
-Worked examples of the slowly changing dimension patterns implemented in
-lab 1. Each scenario is run against a local instance after `make setup`;
-the SQL shows the stored state behind the HTTP response.
+The slowly changing dimension patterns of the project, now on the replicated
+tables of the cluster. Run the statements on `energosbyt_ch1`:
+
+```bash
+docker compose exec energosbyt_ch1 clickhouse-client
+```
+
+Writes go through the `*_dist` wrappers, so the row lands on the shard of its
+object and replicates inside the shard.
 
 ## Owner changed the name — SCD 1
 
-`PATCH /users/1` with a new `fio` inserts a new row version, the old name is
-gone after the merge:
+A new row version with a later `updated_at` replaces the old name:
 
 ```sql
-SELECT count() FROM energosbyt.dim_users FINAL
-WHERE id = 1 AND fio = 'Михайлов Татьяна Сергеевна';
--- 0
+INSERT INTO energosbyt.dim_users_dist
+SELECT id, 'Петрова Анна Сергеевна', phone, phone_prev, created_at, now()
+FROM energosbyt.dim_users_dist FINAL WHERE id = 1;
+
+SELECT fio FROM energosbyt.dim_users_dist FINAL WHERE id = 1;
+-- Петрова Анна Сергеевна, the previous name is gone
 ```
 
-## Owner changed the phone twice — SCD 3
+## Owner changed the phone — SCD 3
 
-```bash
-curl -X PATCH localhost:8080/users/1 -d '{"phone": "+79222222222"}'
-```
-
-The current phone lands in `phone`, the previous one stays in `phone_prev`:
+The current phone moves to `phone_prev`:
 
 ```sql
-SELECT phone, phone_prev FROM energosbyt.dim_users FINAL WHERE id = 1;
-```
+INSERT INTO energosbyt.dim_users_dist
+SELECT id, fio, '+79222222222', phone, created_at, now()
+FROM energosbyt.dim_users_dist FINAL WHERE id = 1;
 
-```json
-{"phone": "+79222222222", "phone_prev": "+79125668452"}
+SELECT phone, phone_prev FROM energosbyt.dim_users_dist FINAL WHERE id = 1;
 ```
 
 ## Tariff changed on November 1st — SCD 2
 
-```bash
-curl "localhost:8080/tariffs?date=2026-10-31"
-curl "localhost:8080/tariffs?date=2026-11-01"
-```
-
-The day before the boundary returns the old version (620/310 kopecks), the
-boundary day returns the new one (680/340), each with its own validity range:
+Two versions of one tariff live in the same table, the query picks the version
+valid on the date:
 
 ```sql
-SELECT valid_from, valid_to, price_day_kwph FROM energosbyt.dim_tariffs
-FINAL ORDER BY valid_from;
+SELECT id, name, price_day_kwph, valid_from, valid_to
+FROM energosbyt.dim_tariffs_dist FINAL ORDER BY valid_from;
 ```
 
 ```text
@@ -51,66 +50,58 @@ FINAL ORDER BY valid_from;
 2026-11-01 00:00:00 │ 2099-01-01 00:00:00 │ 680
 ```
 
-An old invoice does not change: its price was computed with the version valid
-on the invoice date, the generator already reflects that.
-
-## Reading correction — ReplacingMergeTree
-
-```bash
-curl -X POST localhost:8080/realty/1/readings \
-  -d '{"user_id":1,"gauge_id":1,"tariff_id":1,"reading_date":"2026-10-01","day_kw":1250,"night_kw":300}'
-```
-
-The table keeps both rows, the latest `created_at` wins:
-
-```sql
-SELECT count() FROM energosbyt.fact_meter_readings
-WHERE realty_id = 1 AND reading_date = '2026-10-01';
--- 2 before the background merge
-
-SELECT day_kw, night_kw FROM energosbyt.fact_meter_readings FINAL
-WHERE realty_id = 1 AND reading_date = '2026-10-01';
--- one row: 1250, 300
-```
-
-`GET /realty/1/readings?date_from=2026-10-01&date_to=2026-10-01` returns the
-corrected value only.
+An invoice keeps the price computed with the version valid on its issue date,
+the old invoice does not change.
 
 ## Gauge replacement — VersionedCollapsingMergeTree
 
-```bash
-curl -X POST localhost:8080/realty/1/gauges -d '{"gauge_id": 2}'
-```
-
-The endpoint annuls the active binding with `sign = -1` and the same version,
-then inserts the new installation with `version + 1`:
+The active binding is annulled with `sign = -1` and the same version, the new
+installation gets `version + 1`:
 
 ```sql
-SELECT * FROM energosbyt.fact_gauge_bindings FINAL WHERE realty_id = 1;
+INSERT INTO energosbyt.fact_gauge_bindings_dist VALUES
+    (1, 1, now(), -1, 1),
+    (2, 1, now(), 1, 2);
+
+SELECT gauge_id, sign, version FROM energosbyt.fact_gauge_bindings_dist FINAL
+WHERE realty_id = 1;
+-- 2, 1, 2
 ```
 
-```text
-2 │ 1 │ 2026-11-01 19:50:23 │  1 │ 2
-```
-
-Without `FINAL` the raw rows are still there and collapse in the background:
+Without `FINAL` the raw rows stay until the background merge:
 
 ```sql
-SELECT gauge_id, sign, version FROM energosbyt.fact_gauge_bindings
+SELECT gauge_id, sign, version FROM energosbyt.fact_gauge_bindings_dist
 WHERE realty_id = 1 ORDER BY version;
 ```
 
-```text
-1 │  1 │ 1
-1 │ -1 │ 1
-2 │  1 │ 2
+## Reading correction — ReplacingMergeTree
+
+A correction is a new row with the same key and a later `created_at`, the
+stream delivers it through Kafka:
+
+```bash
+docker compose exec energosbyt_kafka kafka-console-producer \
+  --bootstrap-server localhost:9092 --topic gauges_shard1
+{"realty_id": 1, "user_id": 1, "tariff_id": 1, "gauge_id": 1, "reading_date": "2026-10-01", "day_kw": 1250, "night_kw": 300, "created_at": "2026-10-01 20:00:00"}
+{"realty_id": 1, "user_id": 1, "tariff_id": 1, "gauge_id": 1, "reading_date": "2026-10-01", "day_kw": 1300, "night_kw": 310, "created_at": "2026-10-02 08:00:00"}
+```
+
+```sql
+SELECT count() FROM energosbyt.fact_meter_readings_dist
+WHERE realty_id = 1 AND reading_date = '2026-10-01';
+-- 2 raw rows
+
+SELECT day_kw, night_kw FROM energosbyt.fact_meter_readings_dist FINAL
+WHERE realty_id = 1 AND reading_date = '2026-10-01';
+-- one row: 1300, 310
 ```
 
 ## Erroneous row — DELETE
 
-A row with a mistyped value can be removed directly:
+A row with a mistyped value is removed with a mutation on the cluster:
 
 ```sql
-ALTER TABLE energosbyt.fact_meter_readings DELETE
+ALTER TABLE energosbyt.fact_meter_readings ON CLUSTER energosbyt DELETE
 WHERE realty_id = 1 AND reading_date = '2026-10-01' AND day_kw = 999999;
 ```

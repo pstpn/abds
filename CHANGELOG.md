@@ -3,23 +3,39 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.2.0] - 2026-11-01
+
+### Added
+
+- ClickHouse cluster of three shards with two replicas each and a three-node
+  Keeper quorum in `docker-compose.yml`, node configuration in `configs/`
+- Replicated tables with `*_dist` Distributed wrappers in `db/schema.sql`,
+  sharded by `(realty_id - 1) % 3` for facts and `(id - 1) % 3` for dimensions
+- `fact_payments` table and the `GET /realty/{id}/payments` endpoint
+- Kafka in KRaft mode with `gauges_shardN` and `payments_shardN` topics,
+  Kafka tables and materialized views on the first replica of every shard
+- Streamer in `streamer/` publishing readings and payments with time
+  acceleration, started by `make streamer-start`
+- Prometheus and Grafana with a provisioned dashboard of cluster and business
+  panels
+- Make targets `schema`, `kafka-schema`, `streamer-start`, `streamer-stop`
+- Scenario walkthroughs in `docs/scenarios.md`
+
+### Changed
+
+- The HTTP service reads only through the `*_dist` wrappers; the write
+  endpoints of lab 1 are gone
+- `make gen` and `make load` cover only the dimensions and the invoices
+- `make teardown` drops the tables, the Keeper paths, the topics and the
+  consumer groups
+
 ## [0.1.0] - 2026-11-01
 
 ### Added
 
-- ClickHouse 26.7 setup in `docker-compose.yml` with a single instance,
-  published HTTP and native ports, data stored in `volume/`
-- HTTP service in `app/` with the lab 1 endpoints: ping, owners, realty,
-  readings, invoices, tariffs and gauge installation
-- Star schema DDL in `db/schema.sql`: `dim_realty`, `dim_gauges`,
-  `dim_tariffs`, `dim_users`, `fact_gauge_bindings`, `fact_meter_readings`,
-  `fact_invoice`
-- Dataset generator `scripts/generate.py`: 1 000 realty objects, 1 100 gauges,
-  two tariff versions, 1 000 owners, 1 200 gauge bindings, about 1.13M meter
-  readings with ~3% corrections, 36 000 invoices
-- Loader `scripts/load.py` with batched CSV inserts over the HTTP interface
-- `scripts/schema.py` and `scripts/teardown.py` for idempotent setup and
-  full data removal
-- Make targets `gen`, `load`, `setup`, `teardown` alongside the template's
-  `run`, `stop`, `clean`
+- ClickHouse 26.7 in `docker-compose.yml` with data stored in `volume/`
+- Star schema DDL in `db/schema.sql`
+- Dataset generator and loader in `scripts/`
+- HTTP service in `app/` with the lab 1 endpoints
+- Make targets `gen`, `load`, `setup`, `teardown`
 - Postman collection in `api/`

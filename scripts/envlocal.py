@@ -1,5 +1,6 @@
 import os
 import sys
+import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -29,3 +30,14 @@ def clickhouse_from_env(env: dict) -> ClickHouse:
         password=env.get("CLICKHOUSE_PASSWORD", ""),
         database=env.get("CLICKHOUSE_DATABASE", "energosbyt"),
     )
+
+
+def wait_clickhouse(ch: ClickHouse, timeout: int = 300) -> None:
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            ch.execute("SELECT 1")
+            return
+        except Exception:
+            time.sleep(2)
+    raise RuntimeError("ClickHouse did not become ready")

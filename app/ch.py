@@ -22,15 +22,11 @@ class ClickHouse:
         body = self._request(url, b"")
         return [json.loads(line) for line in body.splitlines() if line.strip()]
 
-    def insert(self, table: str, rows: list[dict]) -> None:
-        if not rows:
-            return
-        payload = "\n".join(json.dumps(row, ensure_ascii=False) for row in rows)
-        url = self._url(f"INSERT INTO {self.database}.{table} FORMAT JSONEachRow", {})
-        self._request(url, payload.encode("utf-8"))
-
-    def execute(self, sql: str, data: bytes = b"") -> str:
-        url = self.base + "?" + urllib.parse.urlencode({"query": sql})
+    def execute(self, sql: str, data: bytes = b"", settings: dict | None = None) -> str:
+        params = {"query": sql}
+        if settings:
+            params.update({key: str(value) for key, value in settings.items()})
+        url = self.base + "?" + urllib.parse.urlencode(params)
         return self._request(url, data)
 
     def _url(self, sql: str, params: dict[str, str]) -> str:

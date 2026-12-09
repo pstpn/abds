@@ -1,0 +1,265 @@
+{
+  "uid": "energosbyt",
+  "title": "Energosbyt",
+  "editable": true,
+  "timezone": "browser",
+  "time": {
+    "from": "2023-11-01T00:00:00.000Z",
+    "to": "now"
+  },
+  "refresh": "30s",
+  "schemaVersion": 39,
+  "version": 1,
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Cluster nodes alive",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 0,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(up{job=\"clickhouse\"} == 1)",
+          "legendFormat": "ClickHouse nodes"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(up{job=\"keeper\"} == 1)",
+          "legendFormat": "Keeper nodes"
+        }
+      ],
+      "options": {
+        "reduceOptions": {
+          "calcs": ["lastNotNull"],
+          "fields": "",
+          "values": false
+        }
+      }
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Consumer lag",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 5,
+        "w": 16,
+        "x": 8,
+        "y": 0
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (consumergroup) (kafka_consumergroup_lag)",
+          "legendFormat": "{{consumergroup}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Consumption by month",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "queryType": "sql",
+          "rawSql": "SELECT toStartOfMonth(reading_date) AS month, sum(day_kw + night_kw) AS kwh FROM energosbyt.fact_meter_readings_dist GROUP BY month ORDER BY month",
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "database": "energosbyt",
+              "table": "",
+              "queryType": "table",
+              "fields": [],
+              "filters": [],
+              "orderBy": [],
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "table",
+      "title": "Readings by shard",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 5
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "queryType": "sql",
+          "rawSql": "SELECT _shard_num AS shard, count() AS readings FROM energosbyt.fact_meter_readings_dist GROUP BY shard ORDER BY shard",
+          "editorType": "sql",
+          "format": 2,
+          "meta": {
+            "builderOptions": {
+              "database": "energosbyt",
+              "table": "",
+              "queryType": "table",
+              "fields": [],
+              "filters": [],
+              "orderBy": [],
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Collectability by month",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 13
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "queryType": "sql",
+          "rawSql": "SELECT month, sum(charged) AS charged, sum(paid) AS paid FROM (SELECT toStartOfMonth(deadline) AS month, price AS charged, 0 AS paid FROM energosbyt.fact_invoice_dist UNION ALL SELECT toStartOfMonth(invoice_deadline) AS month, 0 AS charged, price AS paid FROM energosbyt.fact_payments_dist) GROUP BY month ORDER BY month",
+          "editorType": "sql",
+          "format": 1,
+          "meta": {
+            "builderOptions": {
+              "database": "energosbyt",
+              "table": "",
+              "queryType": "table",
+              "fields": [],
+              "filters": [],
+              "orderBy": [],
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "table",
+      "title": "Top realties by consumption",
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "clickhouse"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 13
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "clickhouse"
+          },
+          "queryType": "sql",
+          "rawSql": "SELECT realty_id, sum(day_kw + night_kw) AS kwh FROM energosbyt.fact_meter_readings_dist WHERE reading_date >= toDate('2026-10-01') GROUP BY realty_id ORDER BY kwh DESC LIMIT 10",
+          "editorType": "sql",
+          "format": 2,
+          "meta": {
+            "builderOptions": {
+              "database": "energosbyt",
+              "table": "",
+              "queryType": "table",
+              "fields": [],
+              "filters": [],
+              "orderBy": [],
+              "limit": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "Replication delay",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 21
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "max by (instance) (ClickHouseAsyncMetrics_ReplicasMaxAbsoluteDelay)",
+          "legendFormat": "{{instance}}"
+        }
+      ]
+    }
+  ]
+}
