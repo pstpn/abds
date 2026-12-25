@@ -241,3 +241,52 @@ services:
       energosbyt_kafka:
         condition: service_healthy
     mem_limit: 512m
+
+  energosbyt_airflow_db:
+    image: postgres:16-alpine
+    container_name: energosbyt_airflow_db
+    environment:
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: airflow
+      POSTGRES_DB: airflow
+    volumes:
+      - ./volume/airflow-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U airflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+
+  energosbyt_airflow:
+    build: ./build/airflow
+    container_name: energosbyt_airflow
+    ports:
+      - "${AIRFLOW_PORT:-8081}:8080"
+    environment:
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:airflow@energosbyt_airflow_db/airflow
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__CORE__LOAD_EXAMPLES: "false"
+      AIRFLOW__CORE__DAGS_FOLDER: /opt/airflow/dags
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: "true"
+      AIRFLOW__CORE__DEFAULT_TIMEZONE: "Europe/Moscow"
+      AIRFLOW__CORE__FERNET_KEY: ""
+      AIRFLOW__CORE__SIMPLE_AUTH_MANAGER_PASSWORDS_FILE: /opt/airflow/passwords.json
+      AIRFLOW__API__SECRET_KEY: "energosbyt-lab-03"
+    volumes:
+      - ./dags:/opt/airflow/dags:ro
+      - ./configs/airflow/passwords.json:/opt/airflow/passwords.json
+      - ./configs/airflow/connections.json:/opt/airflow/connections.json:ro
+      - ./volume/airflow:/opt/airflow
+    depends_on:
+      energosbyt_ch1:
+        condition: service_started
+      energosbyt_airflow_db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'import urllib.request; urllib.request.urlopen(\"http://localhost:8080/healthz\")'"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: 4g
