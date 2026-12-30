@@ -3,6 +3,26 @@
 All notable changes to this project are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.3.0] - 2026-12-25
+
+### Added
+
+- Apache Airflow `3.1.0` with PostgreSQL metadata in `docker-compose.yml`,
+  image in `build/airflow/` and connection and password configs in
+  `configs/airflow/`
+- Billing DAG `energosbyt_billing` in `dags/` with the `refresh_billing_month`,
+  `validate_billing`, `pick_path`, `quarantine`, `publish` and `summary` tasks
+- `mart_billing` and `bad_payments` tables with `*_dist` wrappers in
+  `db/schema.sql`
+- Make targets `airflow-wait`, `demo-orphan` and `demo-fix`
+- `AIRFLOW_PORT`, `AIRFLOW_USER` and `AIRFLOW_PASSWORD` in `.env.local`
+
+### Changed
+
+- `make run` starts Airflow together with the lab 2 stack
+- `make schema` creates the billing mart and the quarantine tables
+- `make teardown` drops the billing mart and the quarantine tables
+
 ## [0.2.0] - 2026-11-01
 
 ### Added

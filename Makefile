@@ -1,8 +1,10 @@
-.PHONY: run stop clean gen load schema kafka-schema setup teardown streamer-start streamer-stop
+.PHONY: run stop clean gen load schema kafka-schema setup teardown streamer-start streamer-stop airflow-wait demo-orphan demo-fix
 .DEFAULT_GOAL = run
 
-# Starts the cluster, the application, Kafka, Prometheus and Grafana in detached mode.
+# Starts the cluster, the application, Kafka, Prometheus, Grafana and Airflow in detached mode.
 run:
+	@mkdir -p volume/airflow volume/airflow-db
+	@chmod 777 volume/airflow volume/airflow-db
 	docker compose --env-file .env.local --profile streamer build
 	docker compose --env-file .env.local up -d
 
@@ -44,3 +46,21 @@ streamer-start:
 # Stops the streamer.
 streamer-stop:
 	docker compose --env-file .env.local rm -sf streamer
+
+# Waits for the Airflow API server and web UI.
+airflow-wait:
+	@echo "Waiting for Airflow..."
+	@set -a; . ./.env.local; set +a; \
+	until curl -sf "http://localhost:$${AIRFLOW_PORT:-8081}/healthz" >/dev/null 2>&1; do \
+		echo "Airflow is not ready yet, waiting..."; \
+		sleep 5; \
+	done
+	@echo "Airflow is ready: http://localhost:8081 (admin/admin)"
+
+# Inserts an orphan payment for the 2023-11 billing month.
+demo-orphan:
+	python3 scripts/demo.py orphan
+
+# Removes the orphan payment from the facts and the quarantine table.
+demo-fix:
+	python3 scripts/demo.py fix

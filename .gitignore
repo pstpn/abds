@@ -85,7 +85,8 @@ vendor/
 *.ear
 target/
 .gradle/
-build/
+build/*
+!build/airflow/
 
 # Python
 __pycache__/
